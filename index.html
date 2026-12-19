@@ -131,6 +131,7 @@
         .btn-secondary:hover { background:linear-gradient(135deg,#777,#555); }
         .btn-attend { margin-top:15px; background:linear-gradient(135deg,var(--primary-color),var(--primary-dark)); width:100%; position: relative; z-index: 10; pointer-events: auto; cursor: pointer; }
         .btn-attend:hover { background:linear-gradient(135deg,var(--accent-color),#a00d1e); }
+        .btn-attend:disabled { background:#888 !important; cursor:not-allowed !important; opacity:0.8; }
         
         .auth-container { display:flex; flex-direction:column; gap:30px; align-items:center; }
         .form-container { display:none; width:100%; max-width:650px; background-color:var(--card-bg); padding:40px; border-radius:20px; box-shadow:var(--shadow); border:1px solid var(--border-color); }
@@ -187,7 +188,7 @@
         body.dark-mode .status-open { background-color:rgba(46,125,50,0.2); }
         body.dark-mode .status-closed { background-color:rgba(198,40,40,0.2); }
 
-        /* ===== قسم تواصل معنا (تصميم جديد) ===== */
+        /* ===== قسم تواصل معنا ===== */
         .contact-wrapper {
             max-width: 760px;
             margin: 0 auto 35px;
@@ -484,7 +485,6 @@
         </div>
     </section>
 
-    <!-- ===== قسم تواصل معنا (مُحسَّن) ===== -->
     <section id="contact">
         <h2>تواصل معنا</h2>
 
@@ -1008,10 +1008,18 @@
             }
         };
 
+        // ==================== الفعاليات ====================
         window.loadEvents = async () => {
             const container = document.getElementById('eventsContainer');
             container.innerHTML = '<div class="empty-msg" style="grid-column:1/-1;"><span class="loading-spinner"></span> جاري تحميل الفعاليات...</div>';
             try {
+                // التحقق من حالة باب التسجيل
+                let isEventsRegOpen = true;
+                try {
+                    const regSnap = await db.collection('settings').doc('events_registration').get();
+                    if (regSnap.exists) isEventsRegOpen = regSnap.data().status !== 'closed';
+                } catch(e) { console.warn('تعذر جلب حالة التسجيل', e); }
+
                 const snap = await db.collection('events').get();
                 const events = snap.docs.map(d => ({ id: d.id, ...d.data() }));
                 
@@ -1028,7 +1036,9 @@
                         <h3>${e.title}</h3>
                         <p>${e.description}</p>
                         <span style="display:block; margin-top:15px; margin-bottom:15px; font-size:0.85rem; color:var(--primary-color); font-weight:700;">📅 ${e.date || 'قريباً'}</span>
-                        <button class="btn btn-attend" data-id="${e.id}" onclick="openEventModal(this.dataset.id)">أريد الحضور</button>
+                        ${isEventsRegOpen
+                            ? `<button class="btn btn-attend" data-id="${e.id}" onclick="openEventModal(this.dataset.id)">أريد الحضور</button>`
+                            : `<button class="btn btn-attend" disabled>التسجيل مغلق</button>`}
                     </div>
                 `).join('');
             } catch (error) {
@@ -1037,7 +1047,15 @@
             }
         };
 
-        window.openEventModal = (eventId) => {
+        window.openEventModal = async (eventId) => {
+            try {
+                const regSnap = await db.collection('settings').doc('events_registration').get();
+                if (regSnap.exists && regSnap.data().status === 'closed') {
+                    alert('⚠️ باب التسجيل على الفعاليات مغلق حالياً.');
+                    return;
+                }
+            } catch(e) { console.warn(e); }
+
             currentEventId = eventId;
             const modal = document.getElementById('eventRegisterModal');
             const formWrapper = document.getElementById('eventFormWrapper');
