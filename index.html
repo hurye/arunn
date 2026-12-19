@@ -1008,18 +1008,11 @@
             }
         };
 
-        // ==================== الفعاليات ====================
+        // ==================== الفعاليات (تسجيل خاص لكل فعالية) ====================
         window.loadEvents = async () => {
             const container = document.getElementById('eventsContainer');
             container.innerHTML = '<div class="empty-msg" style="grid-column:1/-1;"><span class="loading-spinner"></span> جاري تحميل الفعاليات...</div>';
             try {
-                // التحقق من حالة باب التسجيل
-                let isEventsRegOpen = true;
-                try {
-                    const regSnap = await db.collection('settings').doc('events_registration').get();
-                    if (regSnap.exists) isEventsRegOpen = regSnap.data().status !== 'closed';
-                } catch(e) { console.warn('تعذر جلب حالة التسجيل', e); }
-
                 const snap = await db.collection('events').get();
                 const events = snap.docs.map(d => ({ id: d.id, ...d.data() }));
                 
@@ -1028,7 +1021,9 @@
                     return;
                 }
 
-                container.innerHTML = events.map(e => `
+                container.innerHTML = events.map(e => {
+                    const regOpen = e.registrationOpen !== false;
+                    return `
                     <div class="card">
                         <div class="icon">
                             <svg viewBox="0 0 24 24"><path d="M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z"/></svg>
@@ -1036,11 +1031,12 @@
                         <h3>${e.title}</h3>
                         <p>${e.description}</p>
                         <span style="display:block; margin-top:15px; margin-bottom:15px; font-size:0.85rem; color:var(--primary-color); font-weight:700;">📅 ${e.date || 'قريباً'}</span>
-                        ${isEventsRegOpen
+                        ${regOpen
                             ? `<button class="btn btn-attend" data-id="${e.id}" onclick="openEventModal(this.dataset.id)">أريد الحضور</button>`
                             : `<button class="btn btn-attend" disabled>التسجيل مغلق</button>`}
                     </div>
-                `).join('');
+                    `;
+                }).join('');
             } catch (error) {
                 console.error(error);
                 container.innerHTML = '<div class="empty-msg" style="grid-column:1/-1;">❌ حدث خطأ في تحميل الفعاليات.</div>';
@@ -1049,9 +1045,11 @@
 
         window.openEventModal = async (eventId) => {
             try {
-                const regSnap = await db.collection('settings').doc('events_registration').get();
-                if (regSnap.exists && regSnap.data().status === 'closed') {
-                    alert('⚠️ باب التسجيل على الفعاليات مغلق حالياً.');
+                const evSnap = await db.collection('events').doc(eventId).get();
+                if (!evSnap.exists) { alert('الفعالية غير موجودة.'); return; }
+                const evData = evSnap.data();
+                if (evData.registrationOpen === false) {
+                    alert('⚠️ التسجيل على هذه الفعالية مغلق حالياً.');
                     return;
                 }
             } catch(e) { console.warn(e); }
