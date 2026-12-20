@@ -344,8 +344,8 @@
     <section id="home" class="active-section">
         <div class="slider-container" id="sliderContainer">
             <div class="slider-track" id="sliderTrack"></div>
-            <button class="slider-btn prev" onclick="prevSlide()"><svg viewBox="0 0 24 24"><path d="M8.59 16.59L10 18l6-6-6-6-1.41 1.41L13.17 12z"/></svg></button>
-            <button class="slider-btn next" onclick="nextSlide()"><svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg></button>
+            <button class="slider-btn prev" onclick="prevSlide()"><svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg></button>
+            <button class="slider-btn next" onclick="nextSlide()"><svg viewBox="0 0 24 24"><path d="M8.59 16.59L10 18l6-6-6-6-1.41 1.41L13.17 12z"/></svg></button>
             <div class="slider-dots" id="sliderDots"></div>
         </div>
         <img src="https://cdn.phototourl.com/anon/2026-12-01-d6b34605-652e-4eda-bb88-3024a41acd5c.jpg" alt="شعار" class="hero-logo">
@@ -893,6 +893,7 @@
             }
         };
 
+        // ==================== الانتخابات: فترة جديدة + نسب مئوية ====================
         window.loadElections = async () => {
             const statusMsg = document.getElementById('electionStatusMsg');
             const grid = document.getElementById('candidatesGrid');
@@ -904,10 +905,13 @@
 
             try {
                 let isElectionOpen = false;
+                let electionRound = null;
                 try {
                     const settingsSnap = await db.collection('settings').doc('election').get();
                     if (settingsSnap.exists) {
-                        isElectionOpen = settingsSnap.data().status === 'open';
+                        const d = settingsSnap.data();
+                        isElectionOpen = d.status === 'open';
+                        electionRound = d.electionRound || null;
                     }
                 } catch(e) { console.log("Error fetching election status", e); }
 
@@ -927,10 +931,24 @@
                     return;
                 }
 
+                // جلب أصوات الفترة الحالية فقط لحساب النسب
+                let roundVotes = [];
+                try {
+                    if (electionRound) {
+                        const vSnap = await db.collection('votes').where('round', '==', electionRound).get();
+                        roundVotes = vSnap.docs.map(d => d.data());
+                    } else {
+                        const vSnap = await db.collection('votes').get();
+                        roundVotes = vSnap.docs.map(d => d.data());
+                    }
+                } catch(e) { console.warn(e); }
+
+                const totalVotes = roundVotes.length;
+
                 const user = getCurrentUser();
                 let canVote = false;
                 let reason = "";
-                let hasVoted = false;
+                let hasVotedThisRound = false;
 
                 if (!user) {
                     reason = "يجب تسجيل الدخول أولاً لتتمكن من التصويت.";
@@ -938,11 +956,16 @@
                     reason = "عذراً، التصويت متاح فقط للطلاب العرب.";
                 } else if (!isElectionOpen) {
                     reason = "باب الانتخابات مغلق حالياً.";
+                } else if (!electionRound) {
+                    reason = "لم يتم تحديد فترة انتخابية بعد.";
                 } else {
-                    const vSnap = await db.collection('votes').where('studentId', '==', user.studentId).get();
+                    const vSnap = await db.collection('votes')
+                        .where('studentId', '==', user.studentId)
+                        .where('round', '==', electionRound)
+                        .get();
                     if (!vSnap.empty) {
-                        hasVoted = true;
-                        reason = "لقد قمت بالتصويت مسبقاً. شكراً لمشاركتك!";
+                        hasVotedThisRound = true;
+                        reason = "لقد قمت بالتصويت في هذه الفترة الانتخابية مسبقاً. شكراً لمشاركتك!";
                     } else {
                         canVote = true;
                     }
@@ -954,8 +977,10 @@
                 }
 
                 grid.innerHTML = candidates.map(c => {
-                    const isDisabled = !canVote || hasVoted;
-                    const btnText = hasVoted ? 'تم التصويت مسبقاً' : (isElectionOpen ? 'تصويت' : 'الانتخابات مغلقة');
+                    const votesInRound = roundVotes.filter(v => v.candidateId === c.id).length;
+                    const percent = totalVotes > 0 ? ((votesInRound / totalVotes) * 100).toFixed(1) : '0.0';
+                    const isDisabled = !canVote || hasVotedThisRound;
+                    const btnText = hasVotedThisRound ? 'تم التصويت مسبقاً' : (isElectionOpen ? 'تصويت' : 'الانتخابات مغلقة');
                     return `
                         <div class="candidate-row">
                             <img src="${c.image || 'https://via.placeholder.com/100/006633/ffffff?text=مرشح'}" alt="${c.name}" class="candidate-img" onerror="this.src='https://via.placeholder.com/100/006633/ffffff?text=مرشح'">
@@ -963,11 +988,20 @@
                                 <h3>${c.name}</h3>
                                 <div class="position">${c.position}</div>
                                 <div class="bio">${c.bio || 'لا توجد سيرة ذاتية.'}</div>
+                                <div style="margin-top:10px;">
+                                    <div style="display:flex;justify-content:space-between;font-size:0.85rem;font-weight:700;color:var(--primary-color);">
+                                        <span>النسبة: ${percent}%</span>
+                                        <span>${votesInRound} صوت</span>
+                                    </div>
+                                    <div style="background:rgba(0,0,0,0.08);border-radius:10px;height:10px;overflow:hidden;margin-top:4px;">
+                                        <div style="width:${percent}%;background:linear-gradient(90deg,var(--primary-color),var(--primary-dark));height:100%;border-radius:10px;"></div>
+                                    </div>
+                                </div>
                             </div>
                             <div class="candidate-action">
                                 <div class="vote-counter">
                                     <svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
-                                    <span>${c.votes || 0}</span>
+                                    <span>${percent}%</span>
                                 </div>
                                 <button class="btn-vote-small" data-id="${c.id}" onclick="castVote(this.dataset.id)" ${isDisabled ? 'disabled' : ''}>
                                     <svg viewBox="0 0 24 24" style="width:16px;height:16px;fill:white;"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
@@ -988,16 +1022,30 @@
             const user = getCurrentUser();
             if (!user) return alert('يجب تسجيل الدخول أولاً.');
             if (!ARAB_NATIONALITIES.includes(user.nationality)) return alert('التصويت متاح فقط للطلاب العرب.');
-            
-            if (!confirm('هل أنت متأكد من اختيار هذا المرشح؟ لا يمكن التراجع عن التصويت.')) return;
 
             try {
+                const settingsSnap = await db.collection('settings').doc('election').get();
+                if (!settingsSnap.exists || settingsSnap.data().status !== 'open') {
+                    return alert('باب الانتخابات مغلق حالياً.');
+                }
+                const electionRound = settingsSnap.data().electionRound;
+                if (!electionRound) return alert('لم يتم تحديد فترة انتخابية.');
+
+                const vSnap = await db.collection('votes')
+                    .where('studentId', '==', user.studentId)
+                    .where('round', '==', electionRound)
+                    .get();
+                if (!vSnap.empty) return alert('لقد صوّت في هذه الفترة الانتخابية مسبقاً.');
+
+                if (!confirm('هل أنت متأكد من اختيار هذا المرشح؟ لا يمكن التراجع عن التصويت.')) return;
+
                 await db.collection('candidates').doc(candidateId).update({
                     votes: firebase.firestore.FieldValue.increment(1)
                 });
                 await db.collection('votes').add({
                     studentId: user.studentId,
                     candidateId: candidateId,
+                    round: electionRound,
                     timestamp: new Date().toISOString()
                 });
                 alert('✅ تم تسجيل صوتك بنجاح! شكراً لمشاركتك.');
